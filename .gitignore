@@ -1,0 +1,26 @@
+# Python virtual environment
+venv/
+.venv/
+env/
+
+# ML models and large files
+driver-safety-system/your_models/
+driver-safety-system/{backend,frontend,photos,your_models}/
+
+# Photos and violation screenshots
+driver-safety-system/photos/
+
+# Database files
+driver-safety-system/safety.db
+*.sqlite3
+*.db
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+driver-safety-system/backend/__pycache__/
+
+# IDE folders
+.vscode/
+.idea/

@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>FleetGuard — Driver Safety Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Exo+2:wght@300;400;600;800&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+/* ── VARIABLES ── */
+:root {
+  --bg:        #07090f;
+  --bg2:       #0e1220;
+  --bg3:       #151b2e;
+  --border:    rgba(255,255,255,0.07);
+  --text:      #e8ecf4;
+  --muted:     #6b7a99;
+  --accent:    #00e5ff;
+  --danger:    #ff3d5a;
+  --warn:      #ffab00;
+  --safe:      #00e676;
+  --smoking:   #ff3d5a;
+  --drinking:  #ff9100;
+  --yawning:   #ffe600;
+  --phone:     #e040fb;
+  --no_seatbelt: #ff6d00;
+  --card-r:    14px;
+  --font-head: 'Rajdhani', sans-serif;
+  --font-body: 'Exo 2', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+/* ── RESET ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── ANIMATED GRID BG ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── TOPBAR ── */
+.topbar {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 28px;
+  height: 60px;
+  background: rgba(7,9,15,0.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+.logo {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-head);
+  font-size: 22px; font-weight: 700; letter-spacing: 2px;
+  color: var(--accent);
+}
+.logo-icon {
+  width: 32px; height: 32px;
+  background: linear-gradient(135deg, var(--accent), #0077ff);
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+}
+.top-stats {
+  display: flex; gap: 24px;
+}
+.top-stat {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: 12px;
+}
+.top-stat .label { color: var(--muted); }
+.top-stat .val   { font-weight: 600; }
+.val.safe-val    { color: var(--safe); }
+.val.danger-val  { color: var(--danger); }
+.val.warn-val    { color: var(--warn); }
+.ws-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted);
+  transition: background .3s;
+}
+.ws-dot.connected { background: var(--safe); box-shadow: 0 0 8px var(--safe); animation: pulse 2s infinite; }
+.ws-dot.error     { background: var(--danger); }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── NAV TABS ── */
+.nav-tabs {
+  display: flex; gap: 4px;
+  padding: 12px 28px 0;
+  border-bottom: 1px solid var(--border);
+  position: relative; z-index: 10;
+}
+.tab {
+  padding: 8px 20px; border-radius: 8px 8px 0 0;
+  font-family: var(--font-head); font-size: 14px; font-weight: 600;
+  letter-spacing: 1px; text-transform: uppercase;
+  cursor: pointer; border: none;
+  background: transparent; color: var(--muted);
+  border-bottom: 2px solid transparent;
+  transition: all .2s;
+}
+.tab:hover  { color: var(--text); background: var(--bg3); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--bg3); }
+
+/* ── MAIN CONTENT ── */
+.main { padding: 24px 28px; position: relative; z-index: 1; }
+.page { display: none; }
+.page.active { display: block; animation: fadeIn .3s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+
+/* ── SECTION TITLE ── */
+.section-title {
+  font-family: var(--font-head); font-size: 20px; font-weight: 700;
+  letter-spacing: 2px; text-transform: uppercase;
+  color: var(--text); margin-bottom: 18px;
+  display: flex; align-items: center; gap: 10px;
+}
+.section-title::before {
+  content: ''; display: block;
+  width: 4px; height: 20px; border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ── KPI STRIP ── */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px; margin-bottom: 28px;
+}
+.kpi {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--card-r);
+  padding: 18px 20px;
+  display: flex; align-items: center; gap: 14px;
+  transition: transform .2s, border-color .2s;
+}
+.kpi:hover { transform: translateY(-2px); border-color: var(--accent); }
+.kpi-icon {
+  width: 44px; height: 44px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; flex-shrink: 0;
+}
+.kpi-body { min-width: 0; }
+.kpi-val {
+  font-family: var(--font-mono); font-size: 26px; font-weight: 600;
+  line-height: 1;
+}
+.kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 3px; text-transform: uppercase; letter-spacing: .8px; }
+
+/* ── DRIVER GRID ── */
+.driver-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px; margin-bottom: 28px;
+}
+.driver-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--card-r);
+  padding: 18px;
+  cursor: pointer;
+  transition: all .25s;
+  position: relative; overflow: hidden;
+}
+.driver-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: var(--safe);
+  transition: background .3s;
+}
+.driver-card.violation::before { background: var(--danger); }
+.driver-card.violation { border-color: rgba(255,61,90,0.3); }
+.driver-card:hover { transform: translateY(-3px); border-color: rgba(0,229,255,0.3); }
+.driver-card.violation:hover { border-color: rgba(255,61,90,0.5); }
+
+.driver-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.driver-avatar {
+  width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-head); font-size: 18px; font-weight: 700;
+  flex-shrink: 0; position: relative;
+}
+.driver-avatar.live::after {
+  content: 'LIVE';
+  position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%);
+  background: var(--danger); color: #fff;
+  font-size: 7px; font-family: var(--font-mono);
+  padding: 1px 4px; border-radius: 3px; font-weight: 700;
+}
+.driver-info { flex: 1; min-width: 0; }
+.driver-name {
+  font-family: var(--font-head); font-size: 16px; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.driver-vehicle { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+.status-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px; border-radius: 20px;
+  font-size: 10px; font-family: var(--font-mono); font-weight: 600;
+  text-transform: uppercase; letter-spacing: .8px;
+}
+.status-badge.safe      { background: rgba(0,230,118,0.12); color: var(--safe); }
+.status-badge.violation { background: rgba(255,61,90,0.15); color: var(--danger); }
+.status-badge .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.5s infinite; }
+
+.driver-route { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+.driver-meta { display: flex; justify-content: space-between; align-items: center; }
+.viol-count { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.viol-count span { color: var(--warn); font-weight: 600; }
+
+/* ── ALERT POPUP ── */
+#alert-container {
+  position: fixed; top: 70px; right: 20px;
+  width: 360px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 10px;
+  pointer-events: none;
+}
+.alert-popup {
+  background: var(--bg2);
+  border: 1px solid var(--danger);
+  border-left: 5px solid var(--danger);
+  border-radius: var(--card-r);
+  padding: 14px 16px;
+  pointer-events: all;
+  animation: slideIn .35s cubic-bezier(.16,1,.3,1);
+  box-shadow: 0 8px 40px rgba(255,61,90,0.25);
+  display: flex; gap: 12px; align-items: flex-start;
+}
+.alert-popup.removing { animation: slideOut .3s ease forwards; }
+@keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:none;opacity:1} }
+@keyframes slideOut { to{transform:translateX(110%);opacity:0} }
+
+.alert-thumb {
+  width: 56px; height: 44px; border-radius: 6px;
+  object-fit: cover; flex-shrink: 0;
+  background: var(--bg3); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--muted);
+  overflow: hidden;
+}
+.alert-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.alert-body { flex: 1; min-width: 0; }
+.alert-category {
+  font-family: var(--font-head); font-size: 14px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.alert-driver { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.alert-conf   { font-family: var(--font-mono); font-size: 10px; color: var(--warn); }
+.alert-close  {
+  background: none; border: none; color: var(--muted);
+  cursor: pointer; font-size: 16px; padding: 0 0 0 4px;
+  line-height: 1; transition: color .2s;
+}
+.alert-close:hover { color: var(--text); }
+
+/* ── ALERTS PAGE ── */
+.alerts-feed { display: flex; flex-direction: column; gap: 10px; }
+.feed-item {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: var(--card-r); padding: 14px 16px;
+  display: flex; gap: 14px; align-items: center;
+  transition: border-color .2s;
+  animation: fadeIn .3s ease;
+}
+.feed-item:hover { border-left-color: var(--accent); }
+.feed-thumb {
+  width: 80px; height: 60px; border-radius: 8px;
+  background: var(--bg3); border: 1px solid var(--border);
+  flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px; color: var(--muted);
+}
+.feed-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.feed-info { flex: 1; }
+.feed-cat {
+  font-family: var(--font-head); font-size: 16px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.feed-driver { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.feed-time   { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+.feed-badge  {
+  padding: 4px 12px; border-radius: 20px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+}
+.no-alerts {
+  text-align: center; padding: 60px 0;
+  color: var(--muted); font-family: var(--font-head);
+  font-size: 18px; letter-spacing: 1px;
+}
+
+/* ── ANALYTICS ── */
+.charts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px; margin-bottom: 24px;
+}
+.chart-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--card-r); padding: 22px;
+}
+.chart-card.full { grid-column: 1 / -1; }
+.chart-title {
+  font-family: var(--font-head); font-size: 14px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 1.5px;
+  color: var(--muted); margin-bottom: 18px;
+}
+.chart-wrap { position: relative; height: 240px; }
+.chart-wrap.tall { height: 300px; }
+
+/* ── DRIVER PROFILE ── */
+.profile-wrap { display: none; }
+.profile-wrap.active { display: block; animation: fadeIn .3s; }
+.profile-header {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--card-r); padding: 24px; margin-bottom: 18px;
+  display: flex; align-items: center; gap: 20px;
+}
+.profile-avatar {
+  width: 64px; height: 64px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-head); font-size: 26px; font-weight: 700;
+}
+.profile-details { flex: 1; }
+.profile-name { font-family: var(--font-head); font-size: 24px; font-weight: 700; }
+.profile-meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin-top: 4px; }
+.back-btn {
+  padding: 8px 18px; border-radius: 8px; cursor: pointer;
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--text); font-family: var(--font-head); font-size: 13px;
+  font-weight: 600; letter-spacing: 1px; transition: all .2s;
+}
+.back-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.photos-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px,1fr)); gap: 10px;
+  margin-bottom: 20px;
+}
+.photo-thumb {
+  aspect-ratio: 16/9; border-radius: 8px; overflow: hidden;
+  border: 1px solid var(--border); cursor: pointer; transition: transform .2s;
+  background: var(--bg3);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px; color: var(--muted);
+}
+.photo-thumb:hover { transform: scale(1.03); border-color: var(--accent); }
+.photo-thumb img  { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── LIGHTBOX ── */
+#lightbox {
+  display: none; position: fixed; inset: 0; z-index: 2000;
+  background: rgba(0,0,0,.85); backdrop-filter: blur(8px);
+  align-items: center; justify-content: center;
+}
+#lightbox.open { display: flex; }
+#lightbox img { max-width: 90vw; max-height: 85vh; border-radius: 10px; }
+#lightbox-close {
+  position: absolute; top: 20px; right: 24px;
+  font-size: 30px; color: #fff; cursor: pointer; z-index: 10;
+  background: none; border: none;
+}
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* ── CATEGORY COLORS ── */
+.cat-smoking    { color: var(--smoking); }
+.cat-drinking   { color: var(--drinking); }
+.cat-yawning    { color: var(--yawning); }
+.cat-phone      { color: var(--phone); }
+.cat-no_seatbelt{ color: var(--no_seatbelt); }
+
+.badge-smoking     { background: rgba(255,61,90,.15);   color: var(--smoking); }
+.badge-drinking    { background: rgba(255,145,0,.15);   color: var(--drinking); }
+.badge-yawning     { background: rgba(255,230,0,.15);   color: var(--yawning); }
+.badge-phone       { background: rgba(224,64,251,.15);  color: var(--phone); }
+.badge-no_seatbelt { background: rgba(255,109,0,.15);   color: var(--no_seatbelt); }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 900px) {
+  .kpi-strip    { grid-template-columns: repeat(2,1fr); }
+  .charts-grid  { grid-template-columns: 1fr; }
+  .chart-card.full { grid-column: unset; }
+}
+@media (max-width: 600px) {
+  .topbar { padding: 0 14px; }
+  .top-stats { gap: 12px; }
+  .main  { padding: 16px 14px; }
+  #alert-container { width: calc(100vw - 28px); right: 14px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ALERT POPUPS -->
+<div id="alert-container"></div>
+
+<!-- LIGHTBOX -->
+<div id="lightbox">
+  <button id="lightbox-close" onclick="closeLightbox()">✕</button>
+  <img id="lightbox-img" src="" alt="Violation Screenshot"/>
+</div>
+
+<!-- TOPBAR -->
+<header class="topbar">
+  <div class="logo">
+    <div class="logo-icon">🚛</div>
+    FLEETGUARD
+  </div>
+  <div class="top-stats">
+    <div class="top-stat">
+      <div class="ws-dot" id="ws-dot"></div>
+      <span class="label">WS</span>
+    </div>
+    <div class="top-stat">
+      <span class="label">ACTIVE</span>
+      <span class="val safe-val" id="stat-active">0</span>
+    </div>
+    <div class="top-stat">
+      <span class="label">VIOLATIONS</span>
+      <span class="val danger-val" id="stat-violations">0</span>
+    </div>
+    <div class="top-stat">
+      <span class="label">ALERTS</span>
+      <span class="val warn-val" id="stat-alerts">0</span>
+    </div>
+  </div>
+</header>
+
+<!-- NAV -->
+<nav class="nav-tabs">
+  <button class="tab active" onclick="switchTab('overview')">Overview</button>
+  <button class="tab" onclick="switchTab('alerts')">Alerts Feed</button>
+  <button class="tab" onclick="switchTab('analytics')">Analytics</button>
+</nav>
+
+<!-- MAIN -->
+<main class="main">
+
+  <!-- ── OVERVIEW PAGE ── -->
+  <section class="page active" id="page-overview">
+
+    <!-- Driver Profile (hidden by default) -->
+    <div class="profile-wrap" id="profile-section">
+      <div class="profile-header">
+        <div class="profile-avatar" id="profile-avatar">?</div>
+        <div class="profile-details">
+          <div class="profile-name" id="profile-name">Driver</div>
+          <div class="profile-meta" id="profile-meta"></div>
+        </div>
+        <button class="back-btn" onclick="closeProfile()">← BACK</button>
+      </div>
+      <div class="section-title">Recent Screenshots</div>
+      <div class="photos-grid" id="profile-photos"></div>
+      <div class="section-title">Violation History</div>
+      <div class="alerts-feed" id="profile-violations"></div>
+    </div>
+
+    <!-- Main Overview -->
+    <div id="overview-main">
+      <div class="kpi-strip">
+        <div class="kpi">
+          <div class="kpi-icon" style="background:rgba(0,229,255,0.1)">🚛</div>
+          <div class="kpi-body">
+            <div class="kpi-val" id="kpi-total" style="color:var(--accent)">0</div>
+            <div class="kpi-lbl">Total Drivers</div>
+          </div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-icon" style="background:rgba(0,230,118,0.1)">✅</div>
+          <div class="kpi-body">
+            <div class="kpi-val" id="kpi-safe" style="color:var(--safe)">0</div>
+            <div class="kpi-lbl">Safe</div>
+          </div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-icon" style="background:rgba(255,61,90,0.1)">⚠️</div>
+          <div class="kpi-body">
+            <div class="kpi-val" id="kpi-viol" style="color:var(--danger)">0</div>
+            <div class="kpi-lbl">Violations Now</div>
+          </div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-icon" style="background:rgba(255,171,0,0.1)">📋</div>
+          <div class="kpi-body">
+            <div class="kpi-val" id="kpi-today" style="color:var(--warn)">0</div>
+            <div class="kpi-lbl">Today's Alerts</div>
+          </div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-icon" style="background:rgba(224,64,251,0.1)">📷</div>
+          <div class="kpi-body">
+            <div class="kpi-val" id="kpi-total-viol" style="color:#e040fb">0</div>
+            <div class="kpi-lbl">Total Violations</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-title">Fleet Status</div>
+      <div class="driver-grid" id="driver-grid">
+        <!-- populated by JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ALERTS FEED PAGE ── -->
+  <section class="page" id="page-alerts">
+    <div class="section-title">Live Alerts Feed</div>
+    <div class="alerts-feed" id="alerts-feed">
+      <div class="no-alerts">No violations detected yet. All drivers safe. ✓</div>
+    </div>
+  </section>
+
+  <!-- ── ANALYTICS PAGE ── -->
+  <section class="page" id="page-analytics">
+    <div class="section-title">Analytics Dashboard</div>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Violations by Category</div>
+        <div class="chart-wrap"><canvas id="chart-cat"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Violations per Driver</div>
+        <div class="chart-wrap"><canvas id="chart-driver"></canvas></div>
+      </div>
+      <div class="chart-card full">
+        <div class="chart-title">Violation Trend (Last 7 Days)</div>
+        <div class="chart-wrap tall"><canvas id="chart-trend"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   FLEETGUARD  —  Dashboard App
+   ═══════════════════════════════════════════════════ */
+
+const API  = `${location.protocol}//${location.hostname}:8000`;
+const WS_URL = `ws://${location.hostname}:8000/ws`;
+
+// ── STATE ──────────────────────────────────────────
+let drivers      = {};
+let violations   = [];
+let violCount    = {};
+let alertQueue   = [];
+let totalAlerts  = 0;
+let charts       = {};
+let ws;
+
+// ── CATEGORY META ──────────────────────────────────
+const CAT = {
+  smoking:     { icon: '🚬', color: '#ff3d5a', label: 'Smoking'     },
+  drinking:    { icon: '🍺', color: '#ff9100', label: 'Drinking'    },
+  yawning:     { icon: '😴', color: '#ffe600', label: 'Yawning'     },
+  phone:       { icon: '📱', color: '#e040fb', label: 'Phone Use'   },
+  no_seatbelt: { icon: '🔴', color: '#ff6d00', label: 'No Seatbelt' },
+};
+
+// ── TABS ───────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    t.classList.toggle('active', ['overview','alerts','analytics'][i] === name);
+  });
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(`page-${name}`).classList.add('active');
+  if (name === 'analytics') refreshCharts();
+}
+
+// ── WEBSOCKET ──────────────────────────────────────
+function connectWS() {
+  const dot = document.getElementById('ws-dot');
+  ws = new WebSocket(WS_URL);
+
+  ws.onopen = () => {
+    dot.className = 'ws-dot connected';
+    console.log('[WS] Connected');
+    ping();
+  };
+
+  ws.onclose = () => {
+    dot.className = 'ws-dot error';
+    setTimeout(connectWS, 3000);
+  };
+
+  ws.onerror = () => { dot.className = 'ws-dot error'; };
+
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'init')      handleInit(msg);
+    if (msg.type === 'violation') handleViolation(msg);
+    if (msg.type === 'pong')      setTimeout(ping, 20000);
+  };
+}
+
+function ping() {
+  if (ws && ws.readyState === 1)
+    ws.send(JSON.stringify({type:'ping'}));
+}
+
+// ── INIT ───────────────────────────────────────────
+function handleInit(msg) {
+  msg.drivers.forEach(d => {
+    drivers[d.id] = d;
+    violCount[d.id] = 0;
+  });
+  renderDriverGrid();
+  updateKPIs();
+  loadViolations();
+}
+
+// ── VIOLATION EVENT ────────────────────────────────
+function handleViolation(v) {
+  // Update driver status
+  if (drivers[v.driver_id]) {
+    drivers[v.driver_id].status = 'violation';
+    violCount[v.driver_id] = (violCount[v.driver_id] || 0) + 1;
+  }
+  violations.unshift(v);
+  totalAlerts++;
+
+  // Reset to safe after 8s
+  setTimeout(() => {
+    if (drivers[v.driver_id]) drivers[v.driver_id].status = 'safe';
+    renderDriverGrid();
+    updateKPIs();
+  }, 8000);
+
+  renderDriverGrid();
+  updateKPIs();
+  showPopup(v);
+  addToFeed(v);
+}
+
+// ── DRIVER GRID ────────────────────────────────────
+function renderDriverGrid() {
+  const grid = document.getElementById('driver-grid');
+  grid.innerHTML = '';
+  Object.values(drivers).forEach(d => {
+    const initials = d.name.split(' ').map(w=>w[0]).join('').slice(0,2);
+    const status   = d.status || 'safe';
+    const count    = violCount[d.id] || 0;
+
+    const card = document.createElement('div');
+    card.className = `driver-card ${status}`;
+    card.onclick   = () => openProfile(d.id);
+    card.innerHTML = `
+      <div class="driver-top">
+        <div class="driver-avatar ${d.is_live ? 'live' : ''}"
+             style="background:${d.avatar_color}22;color:${d.avatar_color};border:2px solid ${d.avatar_color}44">
+          ${initials}
+        </div>
+        <div class="driver-info">
+          <div class="driver-name">${d.name}</div>
+          <div class="driver-vehicle">${d.vehicle}</div>
+        </div>
+      </div>
+      <div class="driver-route">📍 ${d.route}</div>
+      <div class="driver-meta">
+        <div class="status-badge ${status}">
+          <div class="dot"></div>${status.toUpperCase()}
+        </div>
+        <div class="viol-count">Alerts: <span>${count}</span></div>
+      </div>`;
+    grid.appendChild(card);
+  });
+}
+
+// ── KPIs ───────────────────────────────────────────
+function updateKPIs() {
+  const all   = Object.values(drivers);
+  const safe  = all.filter(d => (d.status||'safe') === 'safe').length;
+  const viol  = all.filter(d => d.status === 'violation').length;
+
+  document.getElementById('kpi-total').textContent     = all.length;
+  document.getElementById('kpi-safe').textContent      = safe;
+  document.getElementById('kpi-viol').textContent      = viol;
+  document.getElementById('kpi-today').textContent     = totalAlerts;
+  document.getElementById('kpi-total-viol').textContent= violations.length;
+  document.getElementById('stat-active').textContent   = safe;
+  document.getElementById('stat-violations').textContent = viol;
+  document.getElementById('stat-alerts').textContent   = totalAlerts;
+}
+
+// ── ALERT POPUP ────────────────────────────────────
+function showPopup(v) {
+  const container = document.getElementById('alert-container');
+  const cat  = CAT[v.category] || { icon:'⚠️', color:'#ff3d5a', label: v.category };
+  const popup = document.createElement('div');
+  popup.className = 'alert-popup';
+  popup.style.borderLeftColor = cat.color;
+
+  let thumbHtml = `<div class="alert-thumb">${cat.icon}</div>`;
+  if (v.frame_b64) {
+    thumbHtml = `<div class="alert-thumb"><img src="data:image/jpeg;base64,${v.frame_b64}" alt=""/></div>`;
+  } else if (v.photo_path) {
+    thumbHtml = `<div class="alert-thumb"><img src="${API}/${v.photo_path}" alt="" onerror="this.parentNode.innerHTML='${cat.icon}'"/></div>`;
+  }
+
+  popup.innerHTML = `
+    ${thumbHtml}
+    <div class="alert-body">
+      <div class="alert-category cat-${v.category}" style="color:${cat.color}">${cat.icon} ${cat.label}</div>
+      <div class="alert-driver">${v.driver_name} · ${v.vehicle}</div>
+      <div class="alert-conf">Confidence: ${Math.round(v.confidence*100)}%</div>
+    </div>
+    <button class="alert-close" onclick="dismissPopup(this.parentNode)">✕</button>`;
+
+  container.insertBefore(popup, container.firstChild);
+  setTimeout(() => dismissPopup(popup), 7000);
+
+  // Keep max 5 popups
+  while (container.children.length > 5)
+    container.removeChild(container.lastChild);
+}
+
+function dismissPopup(el) {
+  if (!el || !el.parentNode) return;
+  el.classList.add('removing');
+  setTimeout(() => el.remove(), 300);
+}
+
+// ── ALERTS FEED ────────────────────────────────────
+function addToFeed(v) {
+  const feed = document.getElementById('alerts-feed');
+  const empty = feed.querySelector('.no-alerts');
+  if (empty) empty.remove();
+
+  const cat  = CAT[v.category] || { icon:'⚠️', color:'#ff3d5a', label: v.category };
+  const time = new Date(v.timestamp).toLocaleTimeString();
+  const item = document.createElement('div');
+  item.className = 'feed-item';
+  item.style.borderLeftColor = cat.color;
+
+  let thumbHtml = `<div class="feed-thumb">${cat.icon}</div>`;
+  if (v.frame_b64) {
+    thumbHtml = `<div class="feed-thumb"><img src="data:image/jpeg;base64,${v.frame_b64}" alt="" onclick="openLightboxB64('${v.frame_b64}')"/></div>`;
+  } else if (v.photo_path) {
+    thumbHtml = `<div class="feed-thumb"><img src="${API}/${v.photo_path}" alt="" onerror="this.parentNode.innerHTML='${cat.icon}'"/></div>`;
+  }
+
+  item.innerHTML = `
+    ${thumbHtml}
+    <div class="feed-info">
+      <div class="feed-cat cat-${v.category}" style="color:${cat.color}">${cat.icon} ${cat.label}</div>
+      <div class="feed-driver">${v.driver_name} · ${v.vehicle}</div>
+      <div class="feed-time">🕐 ${time}</div>
+    </div>
+    <div class="feed-badge badge-${v.category}">${Math.round(v.confidence*100)}%</div>`;
+
+  feed.insertBefore(item, feed.firstChild);
+
+  // Max 100 items in feed
+  while (feed.children.length > 100)
+    feed.removeChild(feed.lastChild);
+}
+
+// ── LOAD EXISTING VIOLATIONS ───────────────────────
+async function loadViolations() {
+  try {
+    const res = await fetch(`${API}/api/violations?limit=50`);
+    const data = await res.json();
+    data.reverse().forEach(v => {
+      v.frame_b64 = null;
+      violations.push(v);
+      totalAlerts++;
+      violCount[v.driver_id] = (violCount[v.driver_id]||0) + 1;
+      addToFeed(v);
+    });
+    updateKPIs();
+  } catch(e) { console.warn('Could not load violations:', e); }
+}
+
+// ── DRIVER PROFILE ─────────────────────────────────
+async function openProfile(driver_id) {
+  const d = drivers[driver_id];
+  if (!d) return;
+
+  document.getElementById('overview-main').style.display = 'none';
+  document.getElementById('profile-section').classList.add('active');
+
+  const initials = d.name.split(' ').map(w=>w[0]).join('').slice(0,2);
+  const av = document.getElementById('profile-avatar');
+  av.textContent = initials;
+  av.style.background = d.avatar_color + '22';
+  av.style.color      = d.avatar_color;
+  av.style.border     = `2px solid ${d.avatar_color}66`;
+
+  document.getElementById('profile-name').textContent = d.name;
+  document.getElementById('profile-meta').textContent = `${d.vehicle}  ·  ${d.route}  ·  Violations: ${violCount[driver_id]||0}`;
+
+  // Photos
+  const photosEl = document.getElementById('profile-photos');
+  photosEl.innerHTML = '<div style="color:var(--muted);font-size:13px">Loading…</div>';
+  try {
+    const res   = await fetch(`${API}/api/photos/${driver_id}`);
+    const photos = await res.json();
+    photosEl.innerHTML = '';
+    if (photos.length === 0) {
+      photosEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No screenshots yet.</div>';
+    } else {
+      photos.slice(0,12).forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'photo-thumb';
+        el.innerHTML = `<img src="${API}/${p.url}" alt="" onclick="openLightbox('${API}/${p.url}')" onerror="this.parentNode.innerHTML='📷'"/>`;
+        photosEl.appendChild(el);
+      });
+    }
+  } catch(e) { photosEl.innerHTML = '<div style="color:var(--muted)">Could not load photos.</div>'; }
+
+  // Violations
+  const violEl = document.getElementById('profile-violations');
+  violEl.innerHTML = '';
+  const driverViols = violations.filter(v => v.driver_id === driver_id).slice(0,20);
+  if (driverViols.length === 0) {
+    violEl.innerHTML = '<div class="no-alerts">No violations recorded.</div>';
+  } else {
+    driverViols.forEach(v => {
+      const cat  = CAT[v.category] || {icon:'⚠️',color:'#ff3d5a',label:v.category};
+      const time = new Date(v.timestamp).toLocaleString();
+      const item = document.createElement('div');
+      item.className = 'feed-item';
+      item.style.borderLeftColor = cat.color;
+      item.innerHTML = `
+        <div class="feed-thumb">${cat.icon}</div>
+        <div class="feed-info">
+          <div class="feed-cat" style="color:${cat.color}">${cat.icon} ${cat.label}</div>
+          <div class="feed-time">🕐 ${time}</div>
+        </div>
+        <div class="feed-badge badge-${v.category}">${Math.round(v.confidence*100)}%</div>`;
+      violEl.appendChild(item);
+    });
+  }
+}
+
+function closeProfile() {
+  document.getElementById('overview-main').style.display = '';
+  document.getElementById('profile-section').classList.remove('active');
+}
+
+// ── LIGHTBOX ───────────────────────────────────────
+function openLightbox(url) {
+  document.getElementById('lightbox-img').src = url;
+  document.getElementById('lightbox').classList.add('open');
+}
+function openLightboxB64(b64) {
+  document.getElementById('lightbox-img').src = 'data:image/jpeg;base64,' + b64;
+  document.getElementById('lightbox').classList.add('open');
+}
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+document.getElementById('lightbox').onclick = e => { if(e.target===e.currentTarget) closeLightbox(); };
+
+// ── CHARTS ─────────────────────────────────────────
+Chart.defaults.color = '#6b7a99';
+Chart.defaults.font.family = "'JetBrains Mono', monospace";
+Chart.defaults.font.size   = 11;
+
+async function refreshCharts() {
+  try {
+    const res  = await fetch(`${API}/api/stats`);
+    const data = await res.json();
+    renderCategoryChart(data.by_category);
+    renderDriverChart(data.by_driver);
+    renderTrendChart(data.trend);
+  } catch(e) {
+    // Fallback: use in-memory violations
+    const catMap = {};
+    violations.forEach(v => { catMap[v.category] = (catMap[v.category]||0)+1; });
+    renderCategoryChart(Object.entries(catMap).map(([category,count])=>({category,count})));
+    const drvMap = {};
+    violations.forEach(v => { drvMap[v.driver_name] = (drvMap[v.driver_name]||0)+1; });
+    renderDriverChart(Object.entries(drvMap).map(([name,count])=>({name,count})));
+    renderTrendChart([]);
+  }
+}
+
+function renderCategoryChart(data) {
+  const ctx = document.getElementById('chart-cat').getContext('2d');
+  if (charts.cat) charts.cat.destroy();
+  const labels = data.map(d => (CAT[d.category]?.label || d.category));
+  const colors = data.map(d => CAT[d.category]?.color || '#00e5ff');
+  charts.cat = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{
+        data: data.map(d => d.count),
+        backgroundColor: colors.map(c => c + '44'),
+        borderColor: colors,
+        borderWidth: 2,
+        hoverOffset: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'right', labels: { color: '#e8ecf4', padding: 14, font: {size:12} } }
+      }
+    }
+  });
+}
+
+function renderDriverChart(data) {
+  const ctx = document.getElementById('chart-driver').getContext('2d');
+  if (charts.drv) charts.drv.destroy();
+  const palette = ['#00e5ff','#e040fb','#ff3d5a','#00e676','#ffab00'];
+  charts.drv = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: data.map(d => d.name),
+      datasets: [{
+        label: 'Violations',
+        data: data.map(d => d.count),
+        backgroundColor: data.map((_,i) => palette[i%palette.length]+'55'),
+        borderColor:     data.map((_,i) => palette[i%palette.length]),
+        borderWidth: 2, borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7a99' } },
+        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7a99', stepSize: 1 }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+function renderTrendChart(data) {
+  const ctx = document.getElementById('chart-trend').getContext('2d');
+  if (charts.trend) charts.trend.destroy();
+
+  // If no data, show empty with time labels
+  const labels = data.length ? data.map(d => d.hour.slice(5)) : ['No data yet'];
+  const counts = data.length ? data.map(d => d.count) : [0];
+
+  charts.trend = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Violations',
+        data: counts,
+        borderColor: '#00e5ff',
+        backgroundColor: 'rgba(0,229,255,0.08)',
+        pointBackgroundColor: '#00e5ff',
+        pointRadius: 4, pointHoverRadius: 6,
+        fill: true, tension: 0.4, borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7a99', maxRotation: 45 } },
+        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7a99', stepSize: 1 }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ── BOOT ───────────────────────────────────────────
+connectWS();
+
+// Refresh driver grid every 5s (catch status changes)
+setInterval(() => {
+  renderDriverGrid();
+  updateKPIs();
+  // Also re-fetch driver statuses from API
+  fetch(`${API}/api/drivers`)
+    .then(r => r.json())
+    .then(data => {
+      data.forEach(d => { if(drivers[d.id]) drivers[d.id].status = d.status; });
+      renderDriverGrid();
+      updateKPIs();
+    }).catch(()=>{});
+}, 5000);
+</script>
+</body>
+</html>
