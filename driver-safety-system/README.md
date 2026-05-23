@@ -42,7 +42,12 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 http://localhost:8000
 ```
 
+**Important:** Always open the app at `http://localhost:8000` (served by FastAPI). Do not open `index.html` directly in the browser — API calls will fail.
+
 That's it! Dummy drivers start generating violations automatically.
+
+### 4. Add drivers (Fleet Manager)
+Go to the **+ Manage Fleet** tab → fill in name, vehicle, route → **Add Driver to Fleet**. New drivers appear on Overview immediately.
 
 ---
 
@@ -93,11 +98,15 @@ def run_object_detection(frame):
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/drivers` | All drivers + current status |
+| POST | `/api/drivers` | Register a new driver (fleet manager) |
 | GET | `/api/drivers/{id}` | Single driver info |
 | GET | `/api/violations` | Recent violations (add `?driver_id=X`) |
 | POST | `/api/violations` | Inject violation manually (for testing) |
 | POST | `/api/violations/{id}/acknowledge` | Mark as acknowledged |
 | GET | `/api/stats` | Chart data — by category, driver, trend |
+| GET | `/api/leaderboard` | Driver safety scores and risk tiers |
+| GET | `/api/summary` | Fleet totals, today's count, unacknowledged alerts |
+| GET | `/api/violations/export` | Download all violations as CSV |
 | GET | `/api/photos/{driver_id}` | List screenshots for a driver |
 | WS  | `/ws` | WebSocket live violation stream |
 
@@ -141,11 +150,14 @@ curl -X POST http://localhost:8000/api/violations \
 
 ## 🖥️ Dashboard Features
 
-- **Overview Tab** — Driver grid with live safe/violation status, KPI strip
-- **Alerts Feed** — Real-time scrolling violation log with screenshots
+- **Overview Tab** — Driver grid with live safe/violation status, KPI strip, safety score rings, live activity ticker
+- **Alerts Feed** — Real-time log with filters (category, driver, unacknowledged), acknowledge buttons, CSV export
+- **Leaderboard Tab** — Driver safety rankings (0–100 score, risk tier, medals for top 3)
 - **Analytics Tab** — Category donut chart, per-driver bar chart, 7-day trend line
 - **Driver Profile** — Click any driver card to see their violation history + screenshots
 - **Live Popups** — Auto-dismiss alert popups with violation screenshot thumbnail
+- **Sound & desktop alerts** — Toggle 🔊 beep and 🔔 browser notifications from the top bar
+- **Fleet score** — Average safety score and pending (unacknowledged) alert count in the header
 
 ---
 

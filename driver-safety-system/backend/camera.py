@@ -26,6 +26,7 @@ os.makedirs(PHOTOS_DIR, exist_ok=True)
 
 broadcast_queue: asyncio.Queue = None
 _loop: asyncio.AbstractEventLoop = None
+_started_threads: set = set()
 
 CATEGORY_COLORS = {
     "smoking":     (0,   0,   255),
@@ -171,18 +172,32 @@ def _make_dummy_frame(driver_id, category):
     return frame
 
 
+def start_driver_thread(driver_id: str):
+    """Start monitoring thread for one driver (e.g. after fleet manager adds them)."""
+    global _started_threads
+    if driver_id in _started_threads:
+        return
+    d = get_driver(driver_id)
+    if not d:
+        return
+    _started_threads.add(driver_id)
+    if d.get("is_live"):
+        t = threading.Thread(target=webcam_loop, args=(driver_id, 0), daemon=True)
+    else:
+        t = threading.Thread(target=dummy_driver_loop, args=(driver_id,), daemon=True)
+    t.start()
+    print(f"[Camera] Started thread for {driver_id}")
+
+
 def start_all_cameras(loop, queue):
-    global broadcast_queue, _loop
+    global broadcast_queue, _loop, _started_threads
     broadcast_queue = queue
     _loop = loop
+    _started_threads = set()
 
     load_models()
 
     for d in get_all_drivers():
-        if d["is_live"]:
-            t = threading.Thread(target=webcam_loop, args=(d["id"], 0), daemon=True)
-        else:
-            t = threading.Thread(target=dummy_driver_loop, args=(d["id"],), daemon=True)
-        t.start()
+        start_driver_thread(d["id"])
 
     print(f"[Camera] All driver threads started.")

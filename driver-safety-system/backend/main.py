@@ -4,19 +4,22 @@ Run: uvicorn main:app --reload --host 0.0.0.0 --port 8000
 """
 
 import asyncio
+import csv
+import io
 import json
 import os
+from datetime import datetime
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import database as db
-from camera import start_all_cameras
+from camera import start_all_cameras, start_driver_thread
 
 broadcast_queue: asyncio.Queue = asyncio.Queue()
 
@@ -26,8 +29,12 @@ async def lifespan(app: FastAPI):
     loop = asyncio.get_event_loop()
     start_all_cameras(loop, broadcast_queue)
     asyncio.create_task(ws_broadcaster())
+    if os.path.exists(INDEX_HTML):
+        mtime = datetime.fromtimestamp(os.path.getmtime(INDEX_HTML)).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[API] Dashboard build: {APP_BUILD_LABEL} (index.html modified {mtime})")
     print("\n[API] ✅ Server ready!")
-    print("[API] 🌐 Dashboard → http://localhost:8000\n")
+    print("[API] 🌐 Dashboard → http://localhost:8000")
+    print("[API] ⚠️  Open that URL only — not index.html from disk. Hard-refresh: Ctrl+Shift+R\n")
     yield
 
 app = FastAPI(title="Driver Safety Monitor", version="1.0.0", lifespan=lifespan)
@@ -42,9 +49,22 @@ app.add_middleware(
 BASE = os.path.dirname(__file__)
 FRONTEND_DIR = os.path.join(BASE, "..", "frontend")
 PHOTOS_DIR   = os.path.join(BASE, "..", "photos")
+INDEX_HTML   = os.path.join(FRONTEND_DIR, "index.html")
+APP_BUILD_LABEL = "3.0-fleet"
 
-if os.path.exists(FRONTEND_DIR):
-    app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+def _dashboard_cache_headers():
+    mtime = int(os.path.getmtime(INDEX_HTML)) if os.path.exists(INDEX_HTML) else 0
+    return {
+        "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0",
+        "X-FleetGuard-Build": str(mtime),
+        "X-FleetGuard-Version": APP_BUILD_LABEL,
+        "ETag": f'"{mtime}"',
+    }
+
+# Do NOT mount frontend/ as /static — browsers cache /static/index.html and skip updates.
 os.makedirs(PHOTOS_DIR, exist_ok=True)
 app.mount("/photos", StaticFiles(directory=PHOTOS_DIR), name="photos")
 
@@ -97,16 +117,58 @@ async def websocket_endpoint(ws: WebSocket):
 
 
 # ── REST Endpoints ────────────────────────────────────────────────────────────
+@app.get("/api/app-version")
+async def app_version():
+    mtime = int(os.path.getmtime(INDEX_HTML)) if os.path.exists(INDEX_HTML) else 0
+    return {"label": APP_BUILD_LABEL, "build": mtime}
+
+
+@app.get("/static/index.html")
+@app.get("/static/{path:path}")
+async def static_legacy_redirect(path: str = ""):
+    """Old URL — send users to the live dashboard with no cache."""
+    return RedirectResponse(url="/?v=" + APP_BUILD_LABEL, status_code=302)
+
+
 @app.get("/")
 async def root():
-    index = os.path.join(FRONTEND_DIR, "index.html")
-    if os.path.exists(index):
-        return FileResponse(index)
+    if os.path.exists(INDEX_HTML):
+        with open(INDEX_HTML, encoding="utf-8") as f:
+            html = f.read()
+        return HTMLResponse(content=html, headers=_dashboard_cache_headers())
     return JSONResponse({"status": "Driver Safety Monitor API running", "docs": "/docs"})
 
 @app.get("/api/drivers")
 async def get_drivers():
     return db.get_all_drivers()
+
+class DriverIn(BaseModel):
+    name: str
+    vehicle: str
+    route: str
+    driver_id: Optional[str] = None
+    avatar_color: Optional[str] = None
+    is_live: bool = False
+
+
+@app.post("/api/drivers")
+async def create_driver(body: DriverIn):
+    try:
+        driver = db.create_driver(
+            body.name,
+            body.vehicle,
+            body.route,
+            driver_id=body.driver_id,
+            avatar_color=body.avatar_color,
+            is_live=1 if body.is_live else 0,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    start_driver_thread(driver["id"])
+    await broadcast_queue.put({"type": "driver_added", "driver": driver})
+    return driver
+
 
 @app.get("/api/drivers/{driver_id}")
 async def get_driver(driver_id: str):
@@ -122,6 +184,46 @@ async def get_violations(driver_id: Optional[str] = None, limit: int = 50):
 @app.get("/api/stats")
 async def get_stats():
     return db.get_violation_stats()
+
+
+@app.get("/api/leaderboard")
+async def get_leaderboard():
+    return db.get_leaderboard()
+
+
+@app.get("/api/summary")
+async def get_summary():
+    return db.get_fleet_summary()
+
+
+@app.get("/api/violations/export")
+async def export_violations():
+    rows = db.get_violations(limit=5000)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "id", "driver_id", "driver_name", "vehicle", "category",
+        "confidence", "timestamp", "acknowledged", "photo_path",
+    ])
+    for r in rows:
+        writer.writerow([
+            r.get("id"),
+            r.get("driver_id"),
+            r.get("driver_name"),
+            r.get("vehicle"),
+            r.get("category"),
+            r.get("confidence"),
+            r.get("timestamp"),
+            r.get("acknowledged", 0),
+            r.get("photo_path") or "",
+        ])
+    buf.seek(0)
+    filename = f"fleetguard_violations_{datetime.now().strftime('%Y%m%d')}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 class ViolationIn(BaseModel):
     driver_id:  str
@@ -152,6 +254,7 @@ async def post_violation(body: ViolationIn):
 @app.post("/api/violations/{violation_id}/acknowledge")
 async def acknowledge(violation_id: int):
     db.acknowledge_violation(violation_id)
+    await broadcast_queue.put({"type": "acknowledged", "violation_id": violation_id})
     return {"status": "acknowledged"}
 
 @app.get("/api/photos/{driver_id}")
