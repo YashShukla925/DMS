@@ -161,12 +161,3 @@ curl -X POST http://localhost:8000/api/violations \
 
 ---
 
-## 🎓 College Presentation Tips
-
-1. Start the server before presenting
-2. Show the Dashboard loading → drivers appear
-3. Wait for first dummy violation popup to appear naturally
-4. Click a driver card → show profile with photo history
-5. Switch to Analytics → show the charts
-6. Use curl/Postman to inject a manual violation live on stage
-7. Explain the ML inference module and how to swap in real models
